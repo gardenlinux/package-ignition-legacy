@@ -1,55 +1,47 @@
 diff --git a/internal/providers/cmdline/cmdline.go b/internal/providers/cmdline/cmdline.go
-index b0d774ff..4051c1f2 100644
+index b0c66156..9bd9f221 100644
 --- a/internal/providers/cmdline/cmdline.go
 +++ b/internal/providers/cmdline/cmdline.go
-@@ -33,7 +33,9 @@ import (
+@@ -46,12 +46,15 @@ const (
+ 	flagUrl          cmdlineFlag = "ignition.config.url"
+ 	flagDeviceLabel  cmdlineFlag = "ignition.config.device"
+ 	flagUserDataPath cmdlineFlag = "ignition.config.path"
++	flagUrlSuffix    cmdlineFlag = "ignition.config.url.append.uuid"
++	uuidFile                     = "/sys/devices/virtual/dmi/id/product_uuid"
  )
  
- const (
--	cmdlineUrlFlag = "ignition.config.url"
-+	cmdlineUrlFlag   = "ignition.config.url"
-+	cmdlineUrlSuffix = "ignition.config.url.append.uuid"
-+	uuidFile         = "/sys/devices/virtual/dmi/id/product_uuid"
- )
- 
- var (
-@@ -70,13 +72,23 @@ func readCmdline(logger *log.Logger) (*url.URL, error) {
- 		return nil, err
- 	}
- 
--	rawUrl := parseCmdline(args)
-+	rawUrl := parseCmdline(args, cmdlineUrlFlag)
- 	logger.Debug("parsed url from cmdline: %q", rawUrl)
- 	if rawUrl == "" {
- 		logger.Info("no config URL provided")
- 		return nil, nil
- 	}
- 
-+	appendUUID := parseCmdline(args, cmdlineUrlSuffix)
-+	if appendUUID == "1" || appendUUID == "true" {
-+		uuid, err := os.ReadFile(uuidFile)
-+		if err != nil {
-+			logger.Err("failed to read UUID from system: %v", err)
-+			return nil, err
-+		}
-+		rawUrl = rawUrl + "/" + strings.TrimSuffix(string(uuid), "\n")
-+	}
-+
- 	url, err := url.Parse(rawUrl)
- 	if err != nil {
- 		logger.Err("failed to parse url: %v", err)
-@@ -86,12 +98,12 @@ func readCmdline(logger *log.Logger) (*url.URL, error) {
- 	return url, err
+ type cmdlineOpts struct {
+ 	Url          *url.URL
+ 	UserDataPath string
+ 	DeviceLabel  string
++	UrlSuffix    string
  }
  
--func parseCmdline(cmdline []byte) (url string) {
-+func parseCmdline(cmdline []byte, param string) (url string) {
- 	for _, arg := range strings.Split(string(cmdline), " ") {
- 		parts := strings.SplitN(strings.TrimSpace(arg), "=", 2)
- 		key := parts[0]
- 
--		if key != cmdlineUrlFlag {
-+		if key != param {
- 			continue
+ var (
+@@ -76,6 +79,13 @@ func fetchConfig(f *resource.Fetcher) (types.Config, report.Report, error) {
+ 			f.Logger.Warning("%q takes precedence; ignoring %q and %q",
+ 				string(flagUrl), string(flagDeviceLabel), string(flagUserDataPath))
  		}
++		if opts.UrlSuffix == "1" || opts.UrlSuffix == "true" {
++			uuidBytes, err := os.ReadFile(uuidFile)
++			if err != nil {
++				return types.Config{}, report.Report{}, fmt.Errorf("failed to read UUID from %q: %v", uuidFile, err)
++			}
++		opts.Url.Path = opts.Url.Path + "/" + strings.TrimSuffix(string(uuidBytes), "\n")
++		}
+ 		data, err = f.FetchToBuffer(*opts.Url, resource.FetchOptions{})
+ 		if err != nil {
+ 			return types.Config{}, report.Report{}, err
+@@ -139,6 +149,12 @@ func parseCmdline(logger *log.Logger, path string) (*cmdlineOpts, error) {
+ 				continue
+ 			}
+ 			opts.UserDataPath = value
++		case flagUrlSuffix:
++			if value == "" {
++				logger.Info("url suffix flag found but no value provided")
++				continue
++			}
++			opts.UrlSuffix = value
+ 		}
+ 	}
  
