@@ -4905,7 +4905,7 @@ index 00000000..e06d2081
 +
 diff --git a/vendor/github.com/coreos/ign-converter/translate/v24tov31/v24tov31.go b/vendor/github.com/coreos/ign-converter/translate/v24tov31/v24tov31.go
 new file mode 100644
-index 00000000..4cd1b664
+index 00000000..b03a92bf
 --- /dev/null
 +++ b/vendor/github.com/coreos/ign-converter/translate/v24tov31/v24tov31.go
 @@ -0,0 +1,576 @@
@@ -4946,7 +4946,7 @@ index 00000000..4cd1b664
 +	rpt := oldValidate.ValidateWithoutSource(reflect.ValueOf(cfg))
 +	if rpt.IsFatal() || rpt.IsDeprecated() {
 +		// disallow any deprecated fields
-+		return fmt.Errorf("Invalid input config:\n%s", rpt.String())
++		return fmt.Errorf("invalid input config:\n%s", rpt.String())
 +	}
 +
 +	if len(cfg.Networkd.Units) != 0 {
@@ -5327,14 +5327,14 @@ index 00000000..4cd1b664
 +func translateFiles(files []old.File, m map[string]string) (ret []types.File) {
 +	for _, f := range files {
 +		// 2.x files are overwrite by default
-+		if f.Node.Overwrite == nil {
-+			f.Node.Overwrite = util.BoolP(true)
++		if f.Overwrite == nil {
++			f.Overwrite = util.BoolP(true)
 +		}
 +
 +		// In spec 3, overwrite must be false if append is true
 +		// i.e. spec 2 files with append true must be translated to spec 3 files with overwrite false
-+		if f.FileEmbedded1.Append {
-+			f.Node.Overwrite = util.BoolPStrict(false)
++		if f.Append {
++			f.Overwrite = util.BoolPStrict(false)
 +		}
 +
 +		file := types.File{
@@ -5348,7 +5348,7 @@ index 00000000..4cd1b664
 +			Source:      util.StrPStrict(f.Contents.Source),
 +			HTTPHeaders: translateHTTPHeaders(f.Contents.HTTPHeaders),
 +		}
-+		c.Verification.Hash = f.FileEmbedded1.Contents.Verification.Hash
++		c.Verification.Hash = f.Contents.Verification.Hash
 +
 +		if f.Append {
 +			file.Append = []types.Resource{c}
@@ -5487,10 +5487,10 @@ index 00000000..4cd1b664
 +}
 diff --git a/vendor/github.com/coreos/ign-converter/util/util.go b/vendor/github.com/coreos/ign-converter/util/util.go
 new file mode 100644
-index 00000000..b60ce67f
+index 00000000..df486b6a
 --- /dev/null
 +++ b/vendor/github.com/coreos/ign-converter/util/util.go
-@@ -0,0 +1,134 @@
+@@ -0,0 +1,135 @@
 +// Copyright 2020 Red Hat, Inc.
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -5516,6 +5516,7 @@ index 00000000..b60ce67f
 +// Error definitions
 +
 +// UsesNetworkdError is the error for including networkd configs
++// nolint:staticcheck
 +var UsesNetworkdError = errors.New("config includes deprecated networkd section - use Files instead")
 +
 +// NoFilesystemError type for when a filesystem is referenced in a config but there's no mapping to where
@@ -23178,10 +23179,10 @@ index 00000000..57a15c9a
 +package selinux
 diff --git a/vendor/github.com/opencontainers/selinux/go-selinux/selinux.go b/vendor/github.com/opencontainers/selinux/go-selinux/selinux.go
 new file mode 100644
-index 00000000..15150d47
+index 00000000..ad30aa96
 --- /dev/null
 +++ b/vendor/github.com/opencontainers/selinux/go-selinux/selinux.go
-@@ -0,0 +1,322 @@
+@@ -0,0 +1,396 @@
 +package selinux
 +
 +import (
@@ -23210,11 +23211,6 @@ index 00000000..15150d47
 +	// ErrInvalidLabel is returned when an invalid label is specified.
 +	ErrInvalidLabel = errors.New("invalid Label")
 +
-+	// InvalidLabel is returned when an invalid label is specified.
-+	//
-+	// Deprecated: use [ErrInvalidLabel].
-+	InvalidLabel = ErrInvalidLabel
-+
 +	// ErrIncomparable is returned two levels are not comparable
 +	ErrIncomparable = errors.New("incomparable levels")
 +	// ErrLevelSyntax is returned when a sensitivity or category do not have correct syntax in a level
@@ -23229,11 +23225,28 @@ index 00000000..15150d47
 +	// is not the thread group leader.
 +	ErrNotTGLeader = errors.New("calling thread is not the thread group leader")
 +
-+	// CategoryRange allows the upper bound on the category range to be adjusted
++	// CategoryRange allows the upper bound on the category range to be adjusted.
++	//
++	// Deprecated: use [SetCategoryRange] instead.
 +	CategoryRange = DefaultCategoryRange
 +
 +	privContainerMountLabel string
 +)
++
++// ProcessKind selects which process domain [SetProcessKind] applies to a label.
++type ProcessKind int
++
++const (
++	ProcessKindRegular ProcessKind = 1
++	ProcessKindInit    ProcessKind = 2
++	ProcessKindKVM     ProcessKind = 3
++)
++
++// SetProcessKind returns label with its type component replaced by the one
++// corresponding to kind. Other label components are kept intact.
++func SetProcessKind(label string, kind ProcessKind) (string, error) {
++	return setProcessKind(label, kind)
++}
 +
 +// Context is a representation of the SELinux label broken into 4 parts
 +type Context map[string]string
@@ -23246,6 +23259,16 @@ index 00000000..15150d47
 +// GetEnabled returns whether SELinux is currently enabled.
 +func GetEnabled() bool {
 +	return getEnabled()
++}
++
++// SetCategoryRange allows to adjust the upper bound of the category range.
++// It affects subsequent calls to [KVMContainerLabel] and [InitContainerLabel].
++func SetCategoryRange(upper uint32) error {
++	if upper > DefaultCategoryRange {
++		return errors.New("can't have more than DefaultCategoryRange categories")
++	}
++	CategoryRange = upper
++	return nil
 +}
 +
 +// ClassIndex returns the int index for an object class in the loaded policy,
@@ -23291,12 +23314,12 @@ index 00000000..15150d47
 +// FSCreateLabel returns the default label the kernel which the kernel is using
 +// for file system objects created by this task. "" indicates default.
 +func FSCreateLabel() (string, error) {
-+	return fsCreateLabel()
++	return readConThreadSelf("attr/fscreate")
 +}
 +
 +// CurrentLabel returns the SELinux label of the current process thread, or an error.
 +func CurrentLabel() (string, error) {
-+	return currentLabel()
++	return readConThreadSelf("attr/current")
 +}
 +
 +// PidLabel returns the SELinux label of the given pid, or an error.
@@ -23307,7 +23330,7 @@ index 00000000..15150d47
 +// ExecLabel returns the SELinux label that the kernel will use for any programs
 +// that are executed by the current process thread, or an error.
 +func ExecLabel() (string, error) {
-+	return execLabel()
++	return readConThreadSelf("attr/exec")
 +}
 +
 +// CanonicalizeContext takes a context string and writes it to the kernel
@@ -23364,7 +23387,7 @@ index 00000000..15150d47
 +
 +// PeerLabel retrieves the label of the client on the other side of a socket
 +func PeerLabel(fd uintptr) (string, error) {
-+	return peerLabel(fd)
++	return peerLabel(int(fd)) //#nosec G115 -- ignore "integer overflow conversion uintptr -> int".
 +}
 +
 +// SetKeyLabel takes a process label and tells the kernel to assign the
@@ -23400,9 +23423,27 @@ index 00000000..15150d47
 +	clearLabels()
 +}
 +
-+// ReserveLabel reserves the MLS/MCS level component of the specified label
++// ReserveLabel reserves the MLS/MCS level component of the specified label.
++//
++// Deprecated: use [ReserveLabelV2] instead.
 +func ReserveLabel(label string) {
-+	reserveLabel(label)
++	_ = reserveLabel(label)
++}
++
++// ReserveLabelV2 reserves the MLS/MCS level component of the specified label.
++// Labels without MLS/MCS category component (":c") are ignored.
++// Returns an error if the label can't be reserved.
++//
++// Callers that are intentionally reusing an existing level/MCS (e.g. multiple
++// container in a pod sharing a label) may safely ignore [ErrMCSAlreadyExists]
++// error.
++func ReserveLabelV2(label string) error {
++	return reserveLabel(label)
++}
++
++// CheckLabel check the MLS/MCS level component of the specified label
++func CheckLabel(label string) error {
++	return checkLabel(label)
 +}
 +
 +// MLSEnabled checks if MLS is enabled.
@@ -23434,25 +23475,51 @@ index 00000000..15150d47
 +	releaseLabel(label)
 +}
 +
-+// ROFileLabel returns the specified SELinux readonly file label
++// ROFileLabel returns the specified SELinux readonly file label.
++//
++// Deprecated: this (apparently) has no users and will be removed from the
++// future version of this package. Open a bug report if you use it.
 +func ROFileLabel() string {
 +	return roFileLabel()
 +}
 +
 +// KVMContainerLabels returns the default processLabel and mountLabel to be used
 +// for kvm containers by the calling process.
++//
++// Deprecated: use [KVMContainerLabel] instead.
 +func KVMContainerLabels() (string, string) {
 +	return kvmContainerLabels()
 +}
 +
++// KVMContainerLabel returns the default process label to be used
++// for KVM containers by the calling process.
++//
++// If you only need to change a type of existing label, use [SetProcessKind] instead.
++func KVMContainerLabel() (string, error) {
++	return kvmContainerLabel()
++}
++
 +// InitContainerLabels returns the default processLabel and file labels to be
 +// used for containers running an init system like systemd by the calling process.
++//
++// Deprecated: use [InitContainerLabel] instead.
 +func InitContainerLabels() (string, string) {
 +	return initContainerLabels()
 +}
 +
++// InitContainerLabel returns the default process label to be used
++// for containers running an init system like systemd by the calling process.
++//
++// If you only need to change a type of existing label, use [SetProcessKind] instead.
++func InitContainerLabel() (string, error) {
++	return initContainerLabel()
++}
++
 +// ContainerLabels returns an allocated processLabel and fileLabel to be used for
 +// container labeling by the calling process.
++//
++// Deprecated: this (apparently) has no users and will be removed from the
++// future version of this package. Open a bug report if you use it.
 +func ContainerLabels() (processLabel string, fileLabel string) {
 +	return containerLabels()
 +}
@@ -23489,11 +23556,19 @@ index 00000000..15150d47
 +	return []string{"disable"}
 +}
 +
++// SEUserByName retrieves the SELinux username and security level for a given
++// Linux username. The username and security level is based on the
++// /etc/selinux/{SELINUXTYPE}/seusers file.
++func SEUserByName(username string) (seUser string, level string, err error) {
++	return getSeUserByName(username)
++}
++
 +// GetDefaultContextWithLevel gets a single context for the specified SELinux user
 +// identity that is reachable from the specified scon context. The context is based
 +// on the per-user /etc/selinux/{SELINUXTYPE}/contexts/users/<username> if it exists,
 +// and falls back to the global /etc/selinux/{SELINUXTYPE}/contexts/default_contexts
-+// file.
++// file and finally the global /etc/selinux/{SELINUXTYPE}/contexts/failsafe_context
++// file if no match can be found anywhere else.
 +func GetDefaultContextWithLevel(user, level, scon string) (string, error) {
 +	return getDefaultContextWithLevel(user, level, scon)
 +}
@@ -23506,25 +23581,25 @@ index 00000000..15150d47
 +}
 diff --git a/vendor/github.com/opencontainers/selinux/go-selinux/selinux_linux.go b/vendor/github.com/opencontainers/selinux/go-selinux/selinux_linux.go
 new file mode 100644
-index 00000000..6d7f8e27
+index 00000000..6ee2814a
 --- /dev/null
 +++ b/vendor/github.com/opencontainers/selinux/go-selinux/selinux_linux.go
-@@ -0,0 +1,1401 @@
+@@ -0,0 +1,1560 @@
 +package selinux
 +
 +import (
 +	"bufio"
 +	"bytes"
-+	"crypto/rand"
-+	"encoding/binary"
 +	"errors"
 +	"fmt"
 +	"io"
 +	"io/fs"
 +	"math/big"
++	"math/rand/v2"
 +	"os"
 +	"os/user"
 +	"path/filepath"
++	"slices"
 +	"strconv"
 +	"strings"
 +	"sync"
@@ -23542,6 +23617,7 @@ index 00000000..6d7f8e27
 +	selinuxDir       = "/etc/selinux/"
 +	selinuxUsersDir  = "contexts/users"
 +	defaultContexts  = "contexts/default_contexts"
++	failsafeContext  = "contexts/failsafe_context"
 +	selinuxConfig    = selinuxDir + "config"
 +	selinuxfsMount   = "/sys/fs/selinux"
 +	selinuxTypeTag   = "SELINUXTYPE"
@@ -23550,11 +23626,9 @@ index 00000000..6d7f8e27
 +)
 +
 +type selinuxState struct {
-+	mcsList       map[string]bool
-+	selinuxfs     string
-+	selinuxfsOnce sync.Once
-+	enabledSet    bool
-+	enabled       bool
++	mcsList    map[string]struct{}
++	enabledSet bool
++	enabled    bool
 +	sync.Mutex
 +}
 +
@@ -23568,10 +23642,19 @@ index 00000000..6d7f8e27
 +	high *level
 +}
 +
++type openReaderCloser func() (io.ReadCloser, error)
++
++func createOpener(path string) openReaderCloser {
++	return func() (io.ReadCloser, error) {
++		return os.Open(path)
++	}
++}
++
 +type defaultSECtx struct {
-+	userRdr           io.Reader
++	openUserRdr       openReaderCloser
 +	verifier          func(string) error
-+	defaultRdr        io.Reader
++	openDefaultRdr    openReaderCloser
++	openFailsafeRdr   openReaderCloser
 +	user, level, scon string
 +}
 +
@@ -23584,26 +23667,15 @@ index 00000000..6d7f8e27
 +
 +var (
 +	readOnlyFileLabel string
-+	state             = selinuxState{
-+		mcsList: make(map[string]bool),
++
++	state = selinuxState{
++		mcsList: make(map[string]struct{}),
 +	}
-+
-+	// for policyRoot()
-+	policyRootOnce sync.Once
-+	policyRootVal  string
-+
-+	// for label()
-+	loadLabelsOnce sync.Once
-+	labels         map[string]string
 +)
 +
-+func policyRoot() string {
-+	policyRootOnce.Do(func() {
-+		policyRootVal = filepath.Join(selinuxDir, readConfig(selinuxTypeTag))
-+	})
-+
-+	return policyRootVal
-+}
++var policyRoot = sync.OnceValue(func() string {
++	return filepath.Join(selinuxDir, readConfig(selinuxTypeTag))
++})
 +
 +func (s *selinuxState) setEnable(enabled bool) bool {
 +	s.Lock()
@@ -23660,7 +23732,12 @@ index 00000000..6d7f8e27
 +	return true
 +}
 +
-+func findSELinuxfs() string {
++// getSelinuxMountPoint returns the path to the mountpoint of an selinuxfs
++// filesystem or an empty string if no mountpoint is found.  Selinuxfs is
++// a proc-like pseudo-filesystem that exposes the SELinux policy API to
++// processes.  The existence of an selinuxfs mount is used to determine
++// whether SELinux is currently enabled or not.
++var getSelinuxMountPoint = sync.OnceValue(func() string {
 +	// fast path: check the default mount first
 +	if verifySELinuxfsMount(selinuxfsMount) {
 +		return selinuxfsMount
@@ -23692,7 +23769,7 @@ index 00000000..6d7f8e27
 +			return mnt
 +		}
 +	}
-+}
++})
 +
 +// findSELinuxfsMount returns a next selinuxfs mount point found,
 +// if there is one, or an empty string in case of EOF or error.
@@ -23713,23 +23790,6 @@ index 00000000..6d7f8e27
 +	}
 +
 +	return ""
-+}
-+
-+func (s *selinuxState) getSELinuxfs() string {
-+	s.selinuxfsOnce.Do(func() {
-+		s.selinuxfs = findSELinuxfs()
-+	})
-+
-+	return s.selinuxfs
-+}
-+
-+// getSelinuxMountPoint returns the path to the mountpoint of an selinuxfs
-+// filesystem or an empty string if no mountpoint is found.  Selinuxfs is
-+// a proc-like pseudo-filesystem that exposes the SELinux policy API to
-+// processes.  The existence of an selinuxfs mount is used to determine
-+// whether SELinux is currently enabled or not.
-+func getSelinuxMountPoint() string {
-+	return state.getSELinuxfs()
 +}
 +
 +// getEnabled returns whether SELinux is currently enabled.
@@ -23756,12 +23816,9 @@ index 00000000..6d7f8e27
 +			// Skip comments
 +			continue
 +		}
-+		fields := bytes.SplitN(line, []byte{'='}, 2)
-+		if len(fields) != 2 {
-+			continue
-+		}
-+		if bytes.Equal(fields[0], []byte(target)) {
-+			return string(bytes.Trim(fields[1], `"`))
++		key, val, ok := bytes.Cut(line, []byte{'='})
++		if ok && string(key) == target {
++			return string(bytes.Trim(val, `"`))
 +		}
 +	}
 +	return ""
@@ -24042,17 +24099,6 @@ index 00000000..6d7f8e27
 +	return writeConThreadSelf("attr/fscreate", label)
 +}
 +
-+// fsCreateLabel returns the default label the kernel which the kernel is using
-+// for file system objects created by this task. "" indicates default.
-+func fsCreateLabel() (string, error) {
-+	return readConThreadSelf("attr/fscreate")
-+}
-+
-+// currentLabel returns the SELinux label of the current process thread, or an error.
-+func currentLabel() (string, error) {
-+	return readConThreadSelf("attr/current")
-+}
-+
 +// pidLabel returns the SELinux label of the given pid, or an error.
 +func pidLabel(pid int) (string, error) {
 +	it, err := openProcPid(pid, "attr/current", os.O_RDONLY|unix.O_CLOEXEC)
@@ -24061,12 +24107,6 @@ index 00000000..6d7f8e27
 +	}
 +	defer it.Close()
 +	return readConFd(it)
-+}
-+
-+// ExecLabel returns the SELinux label that the kernel will use for any programs
-+// that are executed by the current process thread, or an error.
-+func execLabel() (string, error) {
-+	return readConThreadSelf("exec")
 +}
 +
 +// canonicalizeContext takes a context string and writes it to the kernel
@@ -24093,13 +24133,12 @@ index 00000000..6d7f8e27
 +
 +	catlist := strings.Split(cats, ",")
 +	for _, r := range catlist {
-+		ranges := strings.SplitN(r, ".", 2)
-+		if len(ranges) > 1 {
-+			catstart, err := parseLevelItem(ranges[0], category)
++		if s, e, ok := strings.Cut(r, "."); ok {
++			catstart, err := parseLevelItem(s, category)
 +			if err != nil {
 +				return nil, err
 +			}
-+			catend, err := parseLevelItem(ranges[1], category)
++			catend, err := parseLevelItem(e, category)
 +			if err != nil {
 +				return nil, err
 +			}
@@ -24107,7 +24146,7 @@ index 00000000..6d7f8e27
 +				bitset.SetBit(bitset, i, 1)
 +			}
 +		} else {
-+			cat, err := parseLevelItem(ranges[0], category)
++			cat, err := parseLevelItem(r, category)
 +			if err != nil {
 +				return nil, err
 +			}
@@ -24135,14 +24174,14 @@ index 00000000..6d7f8e27
 +// parseLevel fills a level from a string that contains
 +// a sensitivity and categories
 +func (l *level) parseLevel(levelStr string) error {
-+	lvl := strings.SplitN(levelStr, ":", 2)
-+	sens, err := parseLevelItem(lvl[0], sensitivity)
++	s, c, ok := strings.Cut(levelStr, ":")
++	sens, err := parseLevelItem(s, sensitivity)
 +	if err != nil {
 +		return fmt.Errorf("failed to parse sensitivity: %w", err)
 +	}
 +	l.sens = sens
-+	if len(lvl) > 1 {
-+		cats, err := catsToBitset(lvl[1])
++	if ok {
++		cats, err := catsToBitset(c)
 +		if err != nil {
 +			return fmt.Errorf("failed to parse categories: %w", err)
 +		}
@@ -24155,25 +24194,19 @@ index 00000000..6d7f8e27
 +// rangeStrToMLSRange marshals a string representation of a range.
 +func rangeStrToMLSRange(rangeStr string) (*mlsRange, error) {
 +	r := &mlsRange{}
-+	l := strings.SplitN(rangeStr, "-", 2)
-+
-+	switch len(l) {
-+	// rangeStr that has a low and a high level, e.g. s4:c0.c1023-s6:c0.c1023
-+	case 2:
-+		r.high = &level{}
-+		if err := r.high.parseLevel(l[1]); err != nil {
-+			return nil, fmt.Errorf("failed to parse high level %q: %w", l[1], err)
-+		}
-+		fallthrough
-+	// rangeStr that is single level, e.g. s6:c0,c3,c5,c30.c1023
-+	case 1:
-+		r.low = &level{}
-+		if err := r.low.parseLevel(l[0]); err != nil {
-+			return nil, fmt.Errorf("failed to parse low level %q: %w", l[0], err)
-+		}
++	lo, hi, ok := strings.Cut(rangeStr, "-")
++	r.low = &level{}
++	if err := r.low.parseLevel(lo); err != nil {
++		return nil, fmt.Errorf("failed to parse low level %q: %w", lo, err)
 +	}
-+
-+	if r.high == nil {
++	if ok {
++		// rangeStr that has a low and a high level, e.g. s4:c0.c1023-s6:c0.c1023.
++		r.high = &level{}
++		if err := r.high.parseLevel(hi); err != nil {
++			return nil, fmt.Errorf("failed to parse high level %q: %w", hi, err)
++		}
++	} else {
++		// rangeStr that is single level, e.g. s6:c0,c3,c5,c30.c1023.
 +		r.high = r.low
 +	}
 +
@@ -24244,22 +24277,6 @@ index 00000000..6d7f8e27
 +	return low + "-" + high
 +}
 +
-+// TODO: remove these in favor of built-in min/max
-+// once we stop supporting Go < 1.21.
-+func maxInt(a, b int) int {
-+	if a > b {
-+		return a
-+	}
-+	return b
-+}
-+
-+func minInt(a, b int) int {
-+	if a < b {
-+		return a
-+	}
-+	return b
-+}
-+
 +// calculateGlbLub computes the glb (greatest lower bound) and lub (least upper bound)
 +// of a source and target range.
 +// The glblub is calculated as the greater of the low sensitivities and
@@ -24282,10 +24299,10 @@ index 00000000..6d7f8e27
 +	outrange := &mlsRange{low: &level{}, high: &level{}}
 +
 +	/* take the greatest of the low */
-+	outrange.low.sens = maxInt(s.low.sens, t.low.sens)
++	outrange.low.sens = max(s.low.sens, t.low.sens)
 +
 +	/* take the least of the high */
-+	outrange.high.sens = minInt(s.high.sens, t.high.sens)
++	outrange.high.sens = min(s.high.sens, t.high.sens)
 +
 +	/* find the intersecting categories */
 +	if s.low.cats != nil && t.low.cats != nil {
@@ -24319,10 +24336,10 @@ index 00000000..6d7f8e27
 +}
 +
 +// peerLabel retrieves the label of the client on the other side of a socket
-+func peerLabel(fd uintptr) (string, error) {
-+	l, err := unix.GetsockoptString(int(fd), unix.SOL_SOCKET, unix.SO_PEERSEC)
++func peerLabel(fd int) (string, error) {
++	l, err := unix.GetsockoptString(fd, unix.SOL_SOCKET, unix.SO_PEERSEC)
 +	if err != nil {
-+		return "", &os.PathError{Op: "getsockopt", Path: "fd " + strconv.Itoa(int(fd)), Err: err}
++		return "", &os.PathError{Op: "getsockopt", Path: "fd " + strconv.Itoa(fd), Err: err}
 +	}
 +	return l, nil
 +}
@@ -24383,18 +24400,34 @@ index 00000000..6d7f8e27
 +// clearLabels clears all reserved labels
 +func clearLabels() {
 +	state.Lock()
-+	state.mcsList = make(map[string]bool)
++	state.mcsList = make(map[string]struct{})
 +	state.Unlock()
 +}
 +
-+// reserveLabel reserves the MLS/MCS level component of the specified label
-+func reserveLabel(label string) {
++// reserveLabel reserves the MLS/MCS level component of the specified label.
++func reserveLabel(label string) error {
 +	if len(label) != 0 {
 +		con := strings.SplitN(label, ":", 4)
 +		if len(con) > 3 {
-+			_ = mcsAdd(con[3])
++			return mcsAdd(con[3])
 +		}
 +	}
++
++	return nil
++}
++
++func checkLabel(label string) error {
++	if len(label) != 0 {
++		con := strings.SplitN(label, ":", 4)
++		if len(con) > 3 {
++			state.Lock()
++			defer state.Unlock()
++			if _, exist := state.mcsList[con[3]]; exist {
++				return ErrMCSAlreadyExists
++			}
++		}
++	}
++	return nil
 +}
 +
 +func selinuxEnforcePath() string {
@@ -24444,16 +24477,18 @@ index 00000000..6d7f8e27
 +	return Disabled
 +}
 +
++// mcsAdd reserves a level. If the argument is empty or does not contain
++// MCS/MLS category component (no ":c"), it is ignored.
 +func mcsAdd(mcs string) error {
-+	if mcs == "" {
++	if !strings.Contains(mcs, ":c") {
 +		return nil
 +	}
 +	state.Lock()
 +	defer state.Unlock()
-+	if state.mcsList[mcs] {
++	if _, exist := state.mcsList[mcs]; exist {
 +		return ErrMCSAlreadyExists
 +	}
-+	state.mcsList[mcs] = true
++	state.mcsList[mcs] = struct{}{}
 +	return nil
 +}
 +
@@ -24463,41 +24498,21 @@ index 00000000..6d7f8e27
 +	}
 +	state.Lock()
 +	defer state.Unlock()
-+	state.mcsList[mcs] = false
-+}
-+
-+func intToMcs(id int, catRange uint32) string {
-+	var (
-+		SETSIZE = int(catRange)
-+		TIER    = SETSIZE
-+		ORD     = id
-+	)
-+
-+	if id < 1 || id > 523776 {
-+		return ""
-+	}
-+
-+	for ORD > TIER {
-+		ORD -= TIER
-+		TIER--
-+	}
-+	TIER = SETSIZE - TIER
-+	ORD += TIER
-+	return fmt.Sprintf("s0:c%d,c%d", TIER, ORD)
++	delete(state.mcsList, mcs)
 +}
 +
 +func uniqMcs(catRange uint32) string {
 +	var (
-+		n      uint32
 +		c1, c2 uint32
 +		mcs    string
 +	)
 +
 +	for {
-+		_ = binary.Read(rand.Reader, binary.LittleEndian, &n)
-+		c1 = n % catRange
-+		_ = binary.Read(rand.Reader, binary.LittleEndian, &n)
-+		c2 = n % catRange
++		//#nosec G404 -- using slightly more predictable MCS labels won't affect security, so it's fine to use math/rand/v2 here.
++		{
++			c1 = rand.Uint32N(catRange)
++			c2 = rand.Uint32N(catRange)
++		}
 +		if c1 == c2 {
 +			continue
 +		} else if c1 > c2 {
@@ -24535,11 +24550,11 @@ index 00000000..6d7f8e27
 +	return os.Open(filepath.Join(policyRoot(), "contexts", "lxc_contexts"))
 +}
 +
-+func loadLabels() {
-+	labels = make(map[string]string)
++var loadLabels = sync.OnceValue(func() map[string]string {
++	labels := make(map[string]string)
 +	in, err := openContextFile()
 +	if err != nil {
-+		return
++		return labels
 +	}
 +	defer in.Close()
 +
@@ -24555,25 +24570,21 @@ index 00000000..6d7f8e27
 +			// Skip comments
 +			continue
 +		}
-+		fields := bytes.SplitN(line, []byte{'='}, 2)
-+		if len(fields) != 2 {
-+			continue
++		if key, val, ok := bytes.Cut(line, []byte{'='}); ok {
++			key, val = bytes.TrimSpace(key), bytes.TrimSpace(val)
++			labels[string(key)] = string(bytes.Trim(val, `"`))
 +		}
-+		key, val := bytes.TrimSpace(fields[0]), bytes.TrimSpace(fields[1])
-+		labels[string(key)] = string(bytes.Trim(val, `"`))
 +	}
 +
 +	con, _ := NewContext(labels["file"])
 +	con["level"] = fmt.Sprintf("s0:c%d,c%d", maxCategory-2, maxCategory-1)
 +	privContainerMountLabel = con.get()
-+	reserveLabel(privContainerMountLabel)
-+}
++	_ = reserveLabel(privContainerMountLabel)
++	return labels
++})
 +
 +func label(key string) string {
-+	loadLabelsOnce.Do(func() {
-+		loadLabels()
-+	})
-+	return labels[key]
++	return loadLabels()[key]
 +}
 +
 +// kvmContainerLabels returns the default processLabel and mountLabel to be used
@@ -24587,6 +24598,15 @@ index 00000000..6d7f8e27
 +	return addMcs(processLabel, label("file"))
 +}
 +
++func kvmContainerLabel() (string, error) {
++	processLabel := label("kvm_process")
++	if processLabel == "" {
++		processLabel = label("process")
++	}
++	pLabel, _, err := addMcsProc(processLabel)
++	return pLabel, err
++}
++
 +// initContainerLabels returns the default processLabel and file labels to be
 +// used for containers running an init system like systemd by the calling process.
 +func initContainerLabels() (string, string) {
@@ -24596,6 +24616,16 @@ index 00000000..6d7f8e27
 +	}
 +
 +	return addMcs(processLabel, label("file"))
++}
++
++func initContainerLabel() (string, error) {
++	processLabel := label("init_process")
++	if processLabel == "" {
++		processLabel = label("process")
++	}
++
++	pLabel, _, err := addMcsProc(processLabel)
++	return pLabel, err
 +}
 +
 +// containerLabels returns an allocated processLabel and fileLabel to be used for
@@ -24620,13 +24650,24 @@ index 00000000..6d7f8e27
 +	return addMcs(processLabel, fileLabel)
 +}
 +
-+func addMcs(processLabel, fileLabel string) (string, string) {
-+	scon, _ := NewContext(processLabel)
++func addMcsProc(processLabel string) (string, string, error) {
++	var mcs string
++	scon, err := NewContext(processLabel)
++	if err != nil {
++		return "", "", err
++	}
 +	if scon["level"] != "" {
-+		mcs := uniqMcs(CategoryRange)
++		mcs = uniqMcs(CategoryRange)
 +		scon["level"] = mcs
 +		processLabel = scon.Get()
-+		scon, _ = NewContext(fileLabel)
++	}
++	return processLabel, mcs, nil
++}
++
++func addMcs(processLabel, fileLabel string) (string, string) {
++	processLabel, mcs, _ := addMcsProc(processLabel)
++	if mcs != "" {
++		scon, _ := NewContext(fileLabel)
 +		scon["level"] = mcs
 +		fileLabel = scon.Get()
 +	}
@@ -24793,6 +24834,111 @@ index 00000000..6d7f8e27
 +	return dup, nil
 +}
 +
++// checkGroup returns true if group's GID is in the list of GIDs gids.
++func checkGroup(group string, gids []string, lookupGroup func(string) (*user.Group, error)) bool {
++	grp, err := lookupGroup(group)
++	if err != nil {
++		return false
++	}
++
++	return slices.Contains(gids, grp.Gid)
++}
++
++// getSeUserFromReader reads the seusers file: https://www.man7.org/linux/man-pages/man5/seusers.5.html
++func getSeUserFromReader(username string, gids []string, r io.Reader, lookupGroup func(string) (*user.Group, error)) (seUser string, level string, err error) {
++	var defaultSeUser, defaultLevel string
++	var groupSeUser, groupLevel string
++
++	lineNum := -1
++	scanner := bufio.NewScanner(r)
++	for scanner.Scan() {
++		rawLine := scanner.Text()
++		lineNum++
++
++		// remove any trailing comments, then extra whitespace
++		line, _, _ := strings.Cut(rawLine, "#")
++		line = strings.TrimSpace(line)
++		if line == "" {
++			continue
++		}
++
++		userField, rest, ok := strings.Cut(line, ":")
++		if !ok {
++			return "", "", fmt.Errorf("line %d: malformed line", lineNum)
++		}
++		if userField == "" {
++			return "", "", fmt.Errorf("line %d: user_id or group_id is empty", lineNum)
++		}
++		seUserField, rest, ok := strings.Cut(rest, ":")
++		if seUserField == "" {
++			return "", "", fmt.Errorf("line %d: seuser_id is empty", lineNum)
++		}
++		var levelField string
++		// level is optional
++		if ok {
++			levelField = rest
++		}
++
++		// we found a match, return it
++		if userField == username {
++			return seUserField, levelField, nil
++		}
++
++		// if the first field starts with '%' it's a group, check if
++		// the user is a member of that group and set the group
++		// SELinux user and level if so
++		if userField[0] == '%' && groupSeUser == "" {
++			if checkGroup(userField[1:], gids, lookupGroup) {
++				groupSeUser = seUserField
++				groupLevel = levelField
++			}
++		} else if userField == "__default__" && defaultSeUser == "" {
++			defaultSeUser = seUserField
++			defaultLevel = levelField
++		}
++	}
++	if err := scanner.Err(); err != nil {
++		return "", "", fmt.Errorf("failed to read seusers file: %w", err)
++	}
++
++	if groupSeUser != "" {
++		return groupSeUser, groupLevel, nil
++	}
++	if defaultSeUser != "" {
++		return defaultSeUser, defaultLevel, nil
++	}
++
++	return "", "", fmt.Errorf("could not find SELinux user for %q login", username)
++}
++
++// getSeUserByName returns an SELinux user and MLS level that is
++// mapped to a given Linux user.
++func getSeUserByName(username string) (string, string, error) {
++	seUsersConf := filepath.Join(policyRoot(), "seusers")
++	confFile, err := os.Open(seUsersConf)
++	if err != nil {
++		return "", "", fmt.Errorf("failed to open seusers file: %w", err)
++	}
++	defer confFile.Close()
++
++	usr, err := user.Lookup(username)
++	if err != nil {
++		return "", "", err
++	}
++	gids, err := usr.GroupIds()
++	if err != nil {
++		return "", "", err
++	}
++	gids = append([]string{usr.Gid}, gids...)
++
++	seUser, level, err := getSeUserFromReader(username, gids, confFile, user.LookupGroup)
++	if err != nil {
++		return "", "", fmt.Errorf("failed to parse seusers file: %w", err)
++	}
++
++	return seUser, level, nil
++}
++
 +// findUserInContext scans the reader for a valid SELinux context
 +// match that is verified with the verifier. Invalid contexts are
 +// skipped. It returns a matched context or an empty string if no
@@ -24850,6 +24996,33 @@ index 00000000..6d7f8e27
 +	return "", nil
 +}
 +
++// getFailsafeContext returns the context in the failsafe_context file:
++// https://www.man7.org/linux/man-pages/man5/failsafe_context.5.html
++func getFailsafeContext(context Context, r io.Reader, verifier func(string) error) (string, error) {
++	conn := make([]byte, 256)
++	limReader := io.LimitReader(r, int64(len(conn)))
++	_, err := limReader.Read(conn)
++	if err != nil {
++		return "", fmt.Errorf("failed to read failsafe context: %w", err)
++	}
++
++	conn = bytes.TrimSpace(conn)
++	toConns := strings.SplitN(string(conn), ":", 4)
++	if len(toConns) != 3 {
++		return "", nil
++	}
++
++	context["role"] = toConns[0]
++	context["type"] = toConns[1]
++
++	outConn := context.get()
++	if err := verifier(outConn); err != nil {
++		return "", err
++	}
++
++	return outConn, nil
++}
++
 +func getDefaultContextFromReaders(c *defaultSECtx) (string, error) {
 +	if c.verifier == nil {
 +		return "", ErrVerifierNil
@@ -24864,18 +25037,45 @@ index 00000000..6d7f8e27
 +	context["user"] = c.user
 +	context["level"] = c.level
 +
-+	conn, err := findUserInContext(context, c.userRdr, c.verifier)
++	userRdr, err := c.openUserRdr()
 +	if err != nil {
-+		return "", err
++		return "", fmt.Errorf("failed to open user context file: %w", err)
++	}
++	defer userRdr.Close()
++
++	conn, err := findUserInContext(context, userRdr, c.verifier)
++	if err != nil {
++		return "", fmt.Errorf("failed to read %q's user context file: %w", c.user, err)
 +	}
 +
 +	if conn != "" {
 +		return conn, nil
 +	}
 +
-+	conn, err = findUserInContext(context, c.defaultRdr, c.verifier)
++	defaultRdr, err := c.openDefaultRdr()
 +	if err != nil {
-+		return "", err
++		return "", fmt.Errorf("failed to open default context file: %w", err)
++	}
++	defer defaultRdr.Close()
++
++	conn, err = findUserInContext(context, defaultRdr, c.verifier)
++	if err != nil {
++		return "", fmt.Errorf("failed to read default user context file: %w", err)
++	}
++
++	if conn != "" {
++		return conn, nil
++	}
++
++	failsafeRdr, err := c.openFailsafeRdr()
++	if err != nil {
++		return "", fmt.Errorf("failed to open failsafe context file: %w", err)
++	}
++	defer failsafeRdr.Close()
++
++	conn, err = getFailsafeContext(context, failsafeRdr, c.verifier)
++	if err != nil {
++		return "", fmt.Errorf("failed to read failsafe_context: %w", err)
 +	}
 +
 +	if conn != "" {
@@ -24887,38 +25087,71 @@ index 00000000..6d7f8e27
 +
 +func getDefaultContextWithLevel(user, level, scon string) (string, error) {
 +	userPath := filepath.Join(policyRoot(), selinuxUsersDir, user)
-+	fu, err := os.Open(userPath)
-+	if err != nil {
-+		return "", err
-+	}
-+	defer fu.Close()
-+
 +	defaultPath := filepath.Join(policyRoot(), defaultContexts)
-+	fd, err := os.Open(defaultPath)
-+	if err != nil {
-+		return "", err
-+	}
-+	defer fd.Close()
++	failsafePath := filepath.Join(policyRoot(), failsafeContext)
 +
 +	c := defaultSECtx{
-+		user:       user,
-+		level:      level,
-+		scon:       scon,
-+		userRdr:    fu,
-+		defaultRdr: fd,
-+		verifier:   securityCheckContext,
++		user:            user,
++		level:           level,
++		scon:            scon,
++		openUserRdr:     createOpener(userPath),
++		openDefaultRdr:  createOpener(defaultPath),
++		openFailsafeRdr: createOpener(failsafePath),
++		verifier:        securityCheckContext,
 +	}
 +
 +	return getDefaultContextFromReaders(&c)
 +}
++
++func (k ProcessKind) keys() (primary, fallback string, ok bool) {
++	switch k {
++	case ProcessKindRegular:
++		return "process", "", true
++	case ProcessKindInit:
++		return "init_process", "process", true
++	case ProcessKindKVM:
++		return "kvm_process", "process", true
++	}
++	return "", "", false
++}
++
++func setProcessKind(cLabel string, k ProcessKind) (string, error) {
++	if cLabel == "" {
++		return "", nil
++	}
++	primary, fallback, ok := k.keys()
++	if !ok {
++		return "", fmt.Errorf("selinux.SetProcessKind: invalid ProcessKind %d", k)
++	}
++
++	src := label(primary)
++	if src == "" && fallback != "" {
++		src = label(fallback)
++	}
++	if src == "" {
++		return cLabel, nil
++	}
++
++	// Replace cLabel type with one from src.
++	srcCtx, err := newContext(src)
++	if err != nil {
++		return "", fmt.Errorf("selinux.SetProcessKind: invalid %s label %s: %w", primary, src, err)
++	}
++	dstCtx, err := newContext(cLabel)
++	if err != nil {
++		return "", fmt.Errorf("selinux.SetProcessKind: invalid label %s: %w", cLabel, err)
++	}
++
++	dstCtx["type"] = srcCtx["type"]
++	return dstCtx.get(), nil
++}
 diff --git a/vendor/github.com/opencontainers/selinux/go-selinux/selinux_stub.go b/vendor/github.com/opencontainers/selinux/go-selinux/selinux_stub.go
 new file mode 100644
-index 00000000..382244e5
+index 00000000..d01bf261
 --- /dev/null
 +++ b/vendor/github.com/opencontainers/selinux/go-selinux/selinux_stub.go
-@@ -0,0 +1,155 @@
+@@ -0,0 +1,163 @@
 +//go:build !linux
-+// +build !linux
 +
 +package selinux
 +
@@ -24960,19 +25193,7 @@ index 00000000..382244e5
 +	return nil
 +}
 +
-+func fsCreateLabel() (string, error) {
-+	return "", nil
-+}
-+
-+func currentLabel() (string, error) {
-+	return "", nil
-+}
-+
 +func pidLabel(int) (string, error) {
-+	return "", nil
-+}
-+
-+func execLabel() (string, error) {
 +	return "", nil
 +}
 +
@@ -24988,7 +25209,7 @@ index 00000000..382244e5
 +	return "", nil
 +}
 +
-+func peerLabel(uintptr) (string, error) {
++func peerLabel(int) (string, error) {
 +	return "", nil
 +}
 +
@@ -25011,7 +25232,12 @@ index 00000000..382244e5
 +func clearLabels() {
 +}
 +
-+func reserveLabel(string) {
++func reserveLabel(string) error {
++	return nil
++}
++
++func checkLabel(string) error {
++	return nil
 +}
 +
 +func isMLSEnabled() bool {
@@ -25041,8 +25267,16 @@ index 00000000..382244e5
 +	return "", ""
 +}
 +
++func kvmContainerLabel() (string, error) {
++	return "", nil
++}
++
 +func initContainerLabels() (string, string) {
 +	return "", ""
++}
++
++func initContainerLabel() (string, error) {
++	return "", nil
 +}
 +
 +func containerLabels() (string, string) {
@@ -25065,12 +25299,20 @@ index 00000000..382244e5
 +	return nil, nil
 +}
 +
++func getSeUserByName(string) (string, string, error) {
++	return "", "", nil
++}
++
 +func getDefaultContextWithLevel(string, string, string) (string, error) {
 +	return "", nil
 +}
 +
 +func label(_ string) string {
 +	return ""
++}
++
++func setProcessKind(string, ProcessKind) (string, error) {
++	return "", nil
 +}
 diff --git a/vendor/github.com/opencontainers/selinux/go-selinux/xattrs_linux.go b/vendor/github.com/opencontainers/selinux/go-selinux/xattrs_linux.go
 new file mode 100644
@@ -25213,13 +25455,10 @@ index 00000000..b827e7dd
 +level of parallelism affects the speed.
 diff --git a/vendor/github.com/opencontainers/selinux/pkg/pwalkdir/pwalkdir.go b/vendor/github.com/opencontainers/selinux/pkg/pwalkdir/pwalkdir.go
 new file mode 100644
-index 00000000..5d2d09a2
+index 00000000..d361dcb6
 --- /dev/null
 +++ b/vendor/github.com/opencontainers/selinux/pkg/pwalkdir/pwalkdir.go
-@@ -0,0 +1,123 @@
-+//go:build go1.16
-+// +build go1.16
-+
+@@ -0,0 +1,120 @@
 +package pwalkdir
 +
 +import (
@@ -25311,7 +25550,7 @@ index 00000000..5d2d09a2
 +	}()
 +
 +	wg.Add(num)
-+	for i := 0; i < num; i++ {
++	for range num {
 +		go func() {
 +			for file := range files {
 +				if e := walkFn(file.path, file.entry, nil); e != nil {
@@ -25626,98 +25865,3 @@ index 00000000..1b1efb0f
 +	highlight += fmt.Sprintf("%s^\n", strings.Repeat(" ", col+5))
 +	return
 +}
-diff --git a/vendor/modules.txt b/vendor/modules.txt
-index 36c02885..2c45455d 100644
---- a/vendor/modules.txt
-+++ b/vendor/modules.txt
-@@ -132,6 +132,9 @@ github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric
- # github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapping v0.54.0
- ## explicit; go 1.24.0
- github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapping
-+# github.com/ajeddeloh/go-json v0.0.0-20200220154158-5ae607161559
-+## explicit
-+github.com/ajeddeloh/go-json
- # github.com/aws/aws-sdk-go-v2 v1.41.1
- ## explicit; go 1.23
- github.com/aws/aws-sdk-go-v2/aws
-@@ -255,11 +258,40 @@ github.com/coreos/go-json
- # github.com/coreos/go-semver v0.3.1
- ## explicit; go 1.8
- github.com/coreos/go-semver/semver
-+# github.com/coreos/go-systemd v0.0.0-20181031085051-9002847aa142
-+## explicit
-+github.com/coreos/go-systemd/unit
- # github.com/coreos/go-systemd/v22 v22.6.0
- ## explicit; go 1.23
- github.com/coreos/go-systemd/v22/dbus
- github.com/coreos/go-systemd/v22/journal
- github.com/coreos/go-systemd/v22/unit
-+# github.com/coreos/ign-converter v0.0.0-20241125185625-2f773079ca81
-+## explicit; go 1.18
-+github.com/coreos/ign-converter/translate/v24tov31
-+github.com/coreos/ign-converter/util
-+# github.com/coreos/ignition v0.35.0
-+## explicit
-+github.com/coreos/ignition/config/shared/errors
-+github.com/coreos/ignition/config/shared/validations
-+github.com/coreos/ignition/config/util
-+github.com/coreos/ignition/config/v1
-+github.com/coreos/ignition/config/v1/types
-+github.com/coreos/ignition/config/v2_0
-+github.com/coreos/ignition/config/v2_0/types
-+github.com/coreos/ignition/config/v2_1
-+github.com/coreos/ignition/config/v2_1/types
-+github.com/coreos/ignition/config/v2_2
-+github.com/coreos/ignition/config/v2_2/types
-+github.com/coreos/ignition/config/v2_3
-+github.com/coreos/ignition/config/v2_3/types
-+github.com/coreos/ignition/config/v2_4
-+github.com/coreos/ignition/config/v2_4/types
-+github.com/coreos/ignition/config/v2_5_experimental/types
-+github.com/coreos/ignition/config/validate
-+github.com/coreos/ignition/config/validate/astjson
-+github.com/coreos/ignition/config/validate/astnode
-+github.com/coreos/ignition/config/validate/report
- # github.com/coreos/vcontext v0.0.0-20230201181013-d72178a18687
- ## explicit; go 1.18
- github.com/coreos/vcontext/json
-@@ -267,6 +299,18 @@ github.com/coreos/vcontext/path
- github.com/coreos/vcontext/report
- github.com/coreos/vcontext/tree
- github.com/coreos/vcontext/validate
-+# github.com/cyphar/filepath-securejoin v0.5.1
-+## explicit; go 1.18
-+github.com/cyphar/filepath-securejoin/internal/consts
-+github.com/cyphar/filepath-securejoin/pathrs-lite
-+github.com/cyphar/filepath-securejoin/pathrs-lite/internal
-+github.com/cyphar/filepath-securejoin/pathrs-lite/internal/assert
-+github.com/cyphar/filepath-securejoin/pathrs-lite/internal/fd
-+github.com/cyphar/filepath-securejoin/pathrs-lite/internal/gocompat
-+github.com/cyphar/filepath-securejoin/pathrs-lite/internal/kernelversion
-+github.com/cyphar/filepath-securejoin/pathrs-lite/internal/linux
-+github.com/cyphar/filepath-securejoin/pathrs-lite/internal/procfs
-+github.com/cyphar/filepath-securejoin/pathrs-lite/procfs
- # github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc
- ## explicit
- github.com/davecgh/go-spew/spew
-@@ -394,6 +438,10 @@ github.com/mitchellh/copystructure
- # github.com/mitchellh/reflectwalk v1.0.2
- ## explicit
- github.com/mitchellh/reflectwalk
-+# github.com/opencontainers/selinux v1.13.1
-+## explicit; go 1.19
-+github.com/opencontainers/selinux/go-selinux
-+github.com/opencontainers/selinux/pkg/pwalkdir
- # github.com/pin/tftp v2.1.0+incompatible
- ## explicit
- github.com/pin/tftp
-@@ -496,6 +544,9 @@ go.opentelemetry.io/otel/trace
- go.opentelemetry.io/otel/trace/embedded
- go.opentelemetry.io/otel/trace/internal/telemetry
- go.opentelemetry.io/otel/trace/noop
-+# go4.org v0.0.0-20200104003542-c7e774b10ea0
-+## explicit
-+go4.org/errorutil
- # golang.org/x/crypto v0.47.0
- ## explicit; go 1.24.0
- golang.org/x/crypto/chacha20
