@@ -14,6 +14,7 @@ apply_patches
 # append extra-patches to debian patches
 import_upstream_patches extra-patches
 
+message="Update to $version_orig"
 version="$version_orig-0"
 
 add_sbom "$dir/src" "" "ignition-legacy" "$version_orig" "application"
