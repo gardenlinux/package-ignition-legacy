@@ -19,3 +19,4 @@ version_suffix="gl6+bp2150"
 
 add_sbom "$dir/src" "" "ignition-legacy" "$version_orig" "application"
 
+version_suffix="gl7+bp2150"
