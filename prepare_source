@@ -1,4 +1,6 @@
-git_src --branch v2.26.0 https://github.com/coreos/ignition.git
+version_orig="2.26.0"
+
+git_src --branch v"$version_orig" "https://github.com/coreos/ignition.git"
 rm -rf "$dir/src/DCO"
 # exclude what debian excludes
 tar -f "$dir/orig.tar" --delete --delete _/DCO
@@ -12,5 +14,7 @@ apply_patches
 # append extra-patches to debian patches
 import_upstream_patches extra-patches
 
-version="2.26.0-0"
-message="Update to 2.26.0"
+message="Update to $version_orig"
+version="$version_orig-0"
+
+add_sbom "$dir/src" "" "ignition-legacy" "$version_orig" "application"
