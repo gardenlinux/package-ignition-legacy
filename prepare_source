@@ -15,8 +15,6 @@ import_upstream_patches extra-patches
 
 message="Update to $version_orig"
 version="$version_orig-0"
-version_suffix="gl6+bp2150"
+version_suffix="gl7+bp2150"
 
 add_sbom "$dir/src" "" "ignition-legacy" "$version_orig" "application"
-
-version_suffix="gl7+bp2150"
